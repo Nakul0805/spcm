@@ -1,0 +1,538 @@
+﻿TERRAFORM PRACTICALS 1-12: QUICK LEARNING GUIDE
+Each practical uses its own folder. Create the listed file, paste its code, and save it.
+
+BEFORE YOU START (Windows Command Prompt)
+Install Terraform and AWS CLI once:
+winget install HashiCorp.Terraform
+winget install Amazon.AWSCLI
+Reopen Command Prompt and check:
+terraform -version
+aws --version
+For AWS practicals, configure credentials once:
+aws configure
+aws sts get-caller-identity
+Use ap-south-1 unless your lab uses another region. Never put AWS credentials in Terraform files or GitHub.
+
+VPC NOTE
+Experiments 4, 5, 6, 7, and 10 create/use the default VPC in Terraform. If AWS denies VPC creation, create a default VPC once in the same region from the AWS VPC console, or ask your administrator.
+The default VPC is shared and may remain after terraform destroy.
+Experiment 9 creates its own VPC. Experiments 1-3, 8, 11, and 12 do not need a VPC.
+
+COMMON TERRAFORM WORKFLOW (run in each practical folder)
+terraform init
+terraform fmt
+terraform validate
+terraform plan
+terraform apply
+Use the practical's extra commands to verify results. Review the plan before confirming apply.
+Replace YOUR_BUCKET_NAME and YOUR_GITHUB_REPOSITORY_URL with your own values. Experiments 5-7 use the screenshot's 64-bit x86 AMI, `ami-0593d733c2fc5bd2e`, with `t3.micro`. If using another region, replace it with that region's x86 AMI ID. Keep the `ami-` prefix and do not add spaces.
+AWS resources can cost money. Destroy only resources you intend to remove.
+An AWS apply can still fail if your credentials lack permissions, quotas are reached, or a service is unavailable in the selected region.
+For experiments 3-5, 7, and 9-11, also save Experiment 2's `providers.tf` in that folder.
+Experiments 6 and 12 define their own provider settings.
+Terraform 1.10 or later is required for the S3 backend lockfile setting in Experiment 8.
+
+EXPERIMENT 1 – WORKING WITH INFRASTRUCTURE AS CODE
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp1 mkdir C:\tf-lab\exp1
+cd /d C:\tf-lab\exp1
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+terraform {
+  required_providers {
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.4"
+    }
+  }
+}
+
+resource "local_file" "hello" {
+  filename = "hello.txt"
+  content  = "Hello from Terraform!"
+}
+
+RUN
+
+type hello.txt
+
+OPTIONAL CLEANUP
+
+terraform destroy
+
+EXPERIMENT 2 – AWS CONFIGURATION FOR TERRAFORM
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp2 mkdir C:\tf-lab\exp2
+cd /d C:\tf-lab\exp2
+
+FILE: providers.tf
+
+notepad providers.tf
+Paste and save this file:
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+RUN
+
+terraform init
+terraform validate
+
+EXPERIMENT 3 – CREATE AN AWS IAM ADMINISTRATOR USER
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp3 mkdir C:\tf-lab\exp3
+cd /d C:\tf-lab\exp3
+
+FILE: iam.tf
+
+notepad iam.tf
+Paste and save this file:
+resource "aws_iam_user" "admin" {
+  name = "terraform-admin"
+}
+
+resource "aws_iam_user_policy_attachment" "admin_access" {
+  user       = aws_iam_user.admin.name
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+PERMISSION NOTE
+
+This example attaches AdministratorAccess, which grants broad AWS permissions. Use it only in an authorized lab account.
+If terraform-admin already exists in your account, choose a unique name before applying.
+
+RUN
+
+aws iam list-attached-user-policies --user-name terraform-admin
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 4 – CREATING AN AWS SECURITY GROUP
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp4 mkdir C:\tf-lab\exp4
+cd /d C:\tf-lab\exp4
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+resource "aws_default_vpc" "default" {
+}
+
+resource "aws_security_group" "web_sg" {
+  name   = "web-sg"
+  vpc_id = aws_default_vpc.default.id
+
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+NETWORK ACCESS NOTE
+
+This opens HTTP to all IPv4 addresses. Restrict access to your own IP range in a real environment.
+
+RUN
+
+aws ec2 describe-security-groups --filters "Name=group-name,Values=web-sg"
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 5 – LAUNCHING AN EC2 INSTANCE AND GITHUB INTEGRATION
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp5 mkdir C:\tf-lab\exp5
+cd /d C:\tf-lab\exp5
+notepad .gitignore
+Add these lines, save, and close Notepad:
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
+crash.log
+crash.*.log
+
+FILE: ec2.tf
+
+notepad ec2.tf
+Paste and save this file:
+resource "aws_default_vpc" "default" {
+}
+
+resource "aws_instance" "web" {
+  ami           = "ami-0593d733c2fc5bd2e"
+  instance_type = "t3.micro"
+  depends_on    = [aws_default_vpc.default]
+
+  tags = {
+    Name = "terraform-ec2"
+  }
+}
+
+RUN
+
+git init
+git add ec2.tf .gitignore providers.tf
+git commit -m "Add EC2 code"
+git branch -M main
+git remote add origin YOUR_GITHUB_REPOSITORY_URL
+git push -u origin main
+For YOUR_GITHUB_REPOSITORY_URL, paste the HTTPS or SSH URL of your empty GitHub repository. If origin is already set, use: git remote set-url origin YOUR_GITHUB_REPOSITORY_URL
+If Git asks for your identity, set your own name and email with git config --global user.name "Your Name" and git config --global user.email "you@example.com".
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 6 – EXPLORING VARIABLES AND RESOURCES
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp6 mkdir C:\tf-lab\exp6
+cd /d C:\tf-lab\exp6
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+variable "instance_type" {
+  type    = string
+  default = "t3.micro"
+}
+
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_default_vpc" "default" {
+}
+
+resource "aws_instance" "app" {
+  ami           = "ami-0593d733c2fc5bd2e"
+  instance_type = var.instance_type
+  depends_on    = [aws_default_vpc.default]
+}
+
+RUN
+
+terraform state list
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 7 – WORKING WITH TERRAFORM MODULES
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp7 mkdir C:\tf-lab\exp7
+cd /d C:\tf-lab\exp7
+mkdir modules\ec2
+
+FILE: modules\ec2\main.tf
+
+notepad modules\ec2\main.tf
+Paste and save this file:
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
+variable "name" {
+  type = string
+}
+
+resource "aws_instance" "this" {
+  ami           = "ami-0593d733c2fc5bd2e"
+  instance_type = "t3.micro"
+  tags          = { Name = var.name }
+}
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+resource "aws_default_vpc" "default" {
+}
+
+module "web" {
+  source = "./modules/ec2"
+  name   = "web-server"
+
+  depends_on = [aws_default_vpc.default]
+}
+
+RUN
+
+terraform state list
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 8 – TERRAFORM STATE MANAGEMENT
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp8 mkdir C:\tf-lab\exp8
+cd /d C:\tf-lab\exp8
+
+FILE: backend.tf
+
+notepad backend.tf
+Paste and save this file:
+terraform {
+  backend "s3" {
+    bucket       = "YOUR_BUCKET_NAME"
+    key          = "lab/terraform.tfstate"
+    region       = "ap-south-1"
+    use_lockfile = true
+  }
+}
+
+BACKEND PREREQUISITE
+
+This file is only the S3 backend block. Keep the existing Terraform resource configuration in this folder too.
+Replace YOUR_BUCKET_NAME with an already-created S3 bucket before running init -migrate-state.
+
+RUN (after configuring resources and state in this folder)
+
+terraform state list
+terraform state show aws_instance.web
+terraform init -migrate-state
+aws s3 ls s3://YOUR_BUCKET_NAME/lab/
+
+STATE COMMANDS (run only when needed; do not run all of these in sequence)
+
+terraform state mv aws_instance.web aws_instance.app_server
+terraform state rm aws_instance.app_server
+terraform import aws_instance.app_server INSTANCE_ID
+These commands change Terraform state tracking. Use the address and instance ID that actually match your configuration.
+
+EXPERIMENT 9 – CREATING AN AWS VPC USING TERRAFORM
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp9 mkdir C:\tf-lab\exp9
+cd /d C:\tf-lab\exp9
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+resource "aws_vpc" "main" {
+  cidr_block = "10.0.0.0/16"
+  tags       = { Name = "terraform-lab" }
+}
+
+resource "aws_subnet" "main" {
+  vpc_id     = aws_vpc.main.id
+  cidr_block = "10.0.1.0/24"
+}
+
+This practical creates its own VPC and subnet. It does not depend on a default VPC; the subnet has no internet route.
+
+RUN
+
+aws ec2 describe-vpcs
+aws ec2 describe-subnets
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 10 – CREATING AN AWS SECURITY GROUP USING TERRAFORM
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp10 mkdir C:\tf-lab\exp10
+cd /d C:\tf-lab\exp10
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+resource "aws_default_vpc" "default" {
+}
+
+variable "allowed_ports" {
+  type    = list(number)
+  default = [80, 443]
+}
+
+resource "aws_security_group" "app_sg" {
+  name   = "app-sg"
+  vpc_id = aws_default_vpc.default.id
+
+  dynamic "ingress" {
+    for_each = var.allowed_ports
+    content {
+      from_port   = ingress.value
+      to_port     = ingress.value
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+}
+
+NETWORK ACCESS NOTE
+
+The supplied example opens HTTP and HTTPS to all IPv4 addresses. Restrict access to your own IP range in a real environment.
+
+RUN
+
+terraform plan
+terraform apply
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 11 – CREATING AN AWS IAM POLICY USING TERRAFORM
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp11 mkdir C:\tf-lab\exp11
+cd /d C:\tf-lab\exp11
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+resource "aws_iam_policy" "s3_read" {
+  name = "S3ReadOnlyLabBucket"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:ListBucket", "s3:GetObject"]
+      Resource = ["arn:aws:s3:::YOUR_BUCKET_NAME", "arn:aws:s3:::YOUR_BUCKET_NAME/*"]
+    }]
+  })
+}
+
+BUCKET PLACEHOLDER
+
+Replace YOUR_BUCKET_NAME with your lab bucket name.
+
+RUN
+
+terraform state show aws_iam_policy.s3_read
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+EXPERIMENT 12 – CREATING AN AWS S3 BUCKET USING TERRAFORM
+
+CREATE / OPEN THE PROJECT FOLDER
+
+if not exist C:\tf-lab\exp12 mkdir C:\tf-lab\exp12
+cd /d C:\tf-lab\exp12
+
+FILE: main.tf
+
+notepad main.tf
+Paste and save this file:
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_s3_bucket" "lab" {
+  bucket_prefix = "student-lab-"
+}
+
+resource "aws_s3_bucket_versioning" "lab" {
+  bucket = aws_s3_bucket.lab.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "lab" {
+  bucket = aws_s3_bucket.lab.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "lab" {
+  bucket                  = aws_s3_bucket.lab.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+output "bucket_name" {
+  value = aws_s3_bucket.lab.bucket
+}
+The bucket_name output prints the generated bucket name.
+
+RUN
+
+aws s3 ls
+terraform output -raw bucket_name
+Use the printed name with: aws s3 ls s3://YOUR_BUCKET_NAME/
+
+OPTIONAL CLEANUP (review before confirming)
+
+terraform destroy
+
+FINAL REMINDERS
+
+Keep each practical in its own folder so Terraform state stays separate.
+Never upload Terraform state, AWS credentials, or secret variable files to a public repository.
+Before destroy, confirm the folder and resources in the prompt.
